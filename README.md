@@ -1,86 +1,48 @@
-# Rover Sensor (Vishwakarma Awards 2026-27)
+# RESQ-Sense Rover (Vishwakarma Awards 2026-27)
 
-ESP8266 (NodeMCU 1.0) sketch for a sensor-fusion rover. It reads an ADXL345 accelerometer, a vibration sensor and a sound sensor, streams the readings as CSV over USB serial, and drives a DC motor through an L293D motor driver module.
+**Team ID:** `VK26-AU-PAI-0056`  
+**Track:** Physical AI for Resilience and Inclusion  
+**Institute:** Jaypee Institute of Information Technology (JIIT), Noida  
+
+Firmware, hardware wiring, and test documentation for **RESQ-Sense**, an AI-assisted multimodal survivor-detection and verification rover built for post-disaster search and rescue in collapsed rubble and void spaces.
+
+Camera-only or audio-only tools often miss survivors or trigger false alarms in dust, darkness, and ambient noise. RESQ-Sense sends a compact tracked rover into hazardous spaces to combine motion, vibration, sound, distance, and camera data into a location-level survivor-confidence score while keeping responders outside the danger zone.
+
+---
+
+## System Architecture
+
+RESQ-Sense splits real-time low-level control/sensing and higher-level compute/vision across two controllers:
+
+* **ESP8266 (NodeMCU 1.0, ESP-12E):** Runs `rover_esp8266.ino` at `115200` baud over USB serial. It samples the ADXL345 accelerometer, digital vibration sensor, and analog sound sensor, streams CSV telemetry at roughly 20 lines/sec (~50 ms intervals), drives left and right track PWM outputs (`D3`–`D6`), and enforces a **500 ms firmware watchdog** that halts motors (`PWM = 0`) if commands stop.
+* **Raspberry Pi 5:** Acts as the host compute unit connected to the CSI camera ribbon cable, VL53L0X Time-of-Flight (ToF) distance sensor over I2C bus 1, and the NodeMCU over USB serial for telemetry ingestion, person detection, ranging, and drive control.
+* **Drive & Mechanical System:** Uses a 3D-printed PETG tracked chassis ($208 \times 150 \times 58$ mm, ~2.7 kg, ~1,160 g filament and ~270 g resin across 5 STL parts in the repository) driven by four 12 V Johnson DC gear motors (two per track side in parallel) through two **BTS7960** high-current motor drivers.
+
+---
 
 ## Hardware
 
-| Part | Notes |
+| Subsystem / Part | Specification & Notes |
 |---|---|
-| NodeMCU ESP8266 (ESP-12E) | 3.3 V logic, not 5 V tolerant |
-| ADXL345 accelerometer module | I2C, address 0x53 |
-| Vibration sensor module | Digital output (DO) |
-| Sound sensor module | Analog output (AO) used |
-| L293D motor driver module | PWM goes directly on its input pins |
-| DC gear motor and battery | Li-ion cells for the motor supply |
+| **Chassis & Tracks** | 3D-printed PETG tracked chassis, sprockets, and track links ($208 \times 150 \times 58$ mm, ~2.7 kg); STL files in repo |
+| **Host Compute** | Raspberry Pi 5 powered by a dedicated 22.5 W USB-C supply |
+| **Microcontroller** | NodeMCU ESP8266 (ESP-12E) — **3.3 V logic only** (not 5 V tolerant) |
+| **Motor Drivers** | 2 × BTS7960 motor drivers (one per side); `R_EN` and `L_EN` tied static high to 3.3 V |
+| **Drive Motors** | 4 × 12 V Johnson DC gear motors (2 per side wired in parallel) |
+| **Motor Power** | 12 V LiPo battery routed through a **20 A inline fuse** |
+| **Accelerometer** | ADXL345 module on I2C (`0x53`), connected to ESP8266 |
+| **Vibration Sensor** | Digital output (`DO`), connected to ESP8266 |
+| **Sound Sensor** | Analog output (`AO`), connected to ESP8266 (`DO` left unconnected) |
+| **ToF Distance Sensor** | VL53L0X on I2C (`0x29`), connected to Raspberry Pi 5 I2C bus 1 |
+| **Vision Sensor** | Raspberry Pi CSI camera module |
+| **Thermal IR Sensor** | Planned for upcoming integration |
 
-## Software setup
+---
 
-1. Install Arduino IDE 2.x.
-2. In Preferences, add this to "Additional boards manager URLs": `http://arduino.esp8266.com/stable/package_esp8266com_index.json`
-3. In Boards Manager, install **esp8266 by ESP8266 Community**.
-4. Select the board **NodeMCU 1.0 (ESP-12E Module)**.
-5. In Library Manager, install **Adafruit ADXL345** and **Adafruit Unified Sensor** (accept the dependencies).
-6. Open the sketch (`.ino` file), upload it, then open the Serial Monitor at **115200** baud.
+## Software Setup
 
-## Wiring
-
-### Signal pins
-
-| Function | NodeMCU pin |
-|---|---|
-| Vibration sensor DO | D0 |
-| Sound sensor AO | A0 |
-| Motor 1 (L293D inputs A and B) | D5, D6 |
-| Motor 2 (L293D inputs A and B) | D7, D8 |
-| ADXL345 SDA / SCL | D2 / D1 |
-
-The ESP8266 has only one analog pin, so the sound sensor uses A0 and the vibration sensor is read digitally on D0.
-
-### Power and ground
-
-- ADXL345: VCC to 3V3, GND to G, **CS to 3V3** (selects I2C mode), **SDO to G** (address 0x53).
-- Vibration sensor: VCC to 3V3, GND to G.
-- Sound sensor: + to 3V3, G to G. Leave its D0 pin unconnected.
-- L293D module: **+5V to the NodeMCU VIN pin**, GND to G, battery positive to the **9/12V** pin.
-- Join the battery negative, the L293D GND and the NodeMCU G (common ground).
-- Power all sensors from 3.3 V only. Never connect the battery to the L293D +5V pin.
-
-## Serial output
-
-The sketch prints one CSV line about every 50 ms (roughly 20 per second). Lines starting with `#` are comments.
-
-`t_ms,ax,ay,az,amag,vib_state,vib_edges,sound_pp`
-
-| Column | Meaning |
-|---|---|
-| `t_ms` | Time since start, in milliseconds |
-| `ax, ay, az` | Acceleration in m/s^2 |
-| `amag` | Total acceleration (about 9.8 when still) |
-| `vib_state` | Current level of the vibration sensor pin |
-| `vib_edges` | Pin changes during the 50 ms window |
-| `sound_pp` | Sound peak-to-peak level (0 to 1023) |
-
-## Motor keys (Serial Monitor)
-
-Type a key and press Enter (set the line ending to "Newline").
-
-| Key | Action |
-|---|---|
-| `w` | Forward |
-| `s` | Back |
-| `a` | Left |
-| `d` | Right |
-| `x` | Stop |
-| `+` / `-` | Faster / slower |
-
-## Safety notes
-
-- Lift the wheels for the first motor tests, and keep test runs short. The L293D is rated about 600 mA per channel.
-- Power off before changing motor wiring.
-- Keep the motor on its own battery, not on the USB or board power.
-- If the board resets when the motor starts, add a 470-1000 uF capacitor across the motor supply.
-- Do not leave Li-ion cells connected and unattended.
-
-## Status
-
-The sensors and motor driver are wired on a breadboard prototype. A Raspberry Pi 5 with a night-vision camera is planned as the next stage.
+### 1. ESP8266 Firmware (`rover_esp8266.ino`)
+1. Install **Arduino IDE 2.x**.
+2. Open **Preferences** and add the following URL to *Additional boards manager URLs*:
+   ```text
+   [http://arduino.esp8266.com/stable/package_esp8266com_index.json](http://arduino.esp8266.com/stable/package_esp8266com_index.json)
